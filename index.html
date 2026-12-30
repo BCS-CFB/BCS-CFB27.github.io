@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="dynasty-build" content="8666b7c7b04b">
+<meta name="dynasty-build" content="65dccdc7879b">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#070a12">
@@ -615,6 +615,11 @@ dialog .sticky1 th:first-child, dialog .sticky1 td:first-child { background: var
 .bcs-news > a::before { content: "\2039\00a0"; }
 .bcs-news > a:hover { text-decoration: underline; }
 .bcs-news-meta { color: var(--muted); font-family: var(--data); font-size: 14px; letter-spacing: .03em; }
+.bcs-news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.bcs-news-list .bcs-news-meta { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+/* category badge: the accent for the text, a faint tint of it behind (colors: NEWS_CATEGORIES) */
+.bcs-news-cat { padding: 3px 9px; border: 1px solid var(--cat-line); border-radius: 4px; background: var(--cat-tint);
+  color: var(--cat); font-weight: 700; font-size: 13px; line-height: 1.3; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .bcs-news-list { margin: 0; padding: 0; list-style: none; }
 .bcs-news-list li { padding-block: 14px; border-bottom: 1px solid var(--line); }
 .bcs-news-list h2 { margin: 6px 0 0; font-size: clamp(22px, 4vw, 28px); line-height: 1.05; letter-spacing: .02em; }
@@ -1696,14 +1701,40 @@ function newsEl(tag, content, className) {
 }
 function newsLink(label, href) { const a = newsEl("a", label); a.href = href; return a; }
 const newsHref = id => id ? "#/news/" + encodeURIComponent(id) : "#/news";
-function newsMeta(article) {
-  const meta = newsEl("div", undefined, "bcs-news-meta");
+// The newsroom's editorial_category -> [badge label, accent color] (its handoff of 2026-12-30). A category it adds later
+// shows its own words in league_news's neutral gray until it gets a color here.
+const NEWS_CATEGORIES = {
+  game_recap: ["Game recap", "#60A5FA"], game_preview: ["Game preview", "#22D3EE"], analysis: ["Analysis", "#2DD4BF"],
+  opinion: ["Opinion / Debate", "#FB7185"], feature: ["Feature", "#C084FC"], recruiting: ["Recruiting", "#4ADE80"],
+  transfer_portal: ["Transfer portal", "#FB923C"], rankings: ["Rankings", "#A3E635"],
+  awards: ["Awards / Heisman", "#FACC15"], league_news: ["League news", "#CBD5E1"] };
+function newsBadge(category) {
+  const [label, color] = Object.hasOwn(NEWS_CATEGORIES, category) ? NEWS_CATEGORIES[category]
+    : [category.replaceAll("_", " "), NEWS_CATEGORIES.league_news[1]];
+  const badge = newsEl("span", label, "bcs-news-cat");
+  badge.style.setProperty("--cat", color);
+  badge.style.setProperty("--cat-tint", color + "24");
+  badge.style.setProperty("--cat-line", color + "80");
+  return badge;
+}
+const newsDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+// Badge, then when: "S4 \u00b7 W2 \u00b7 Dec 30" in the list (short), the long form on the article's own page.
+function newsMeta(article, short) {
+  const meta = newsEl("div", undefined, "bcs-news-meta"), when = newsEl("span");
+  if (article.editorial_category) meta.append(newsBadge(article.editorial_category));
   const date = new Date(article.as_of_date + "T00:00:00Z");
-  const time = newsEl("time", Number.isFinite(date.getTime()) ? newsDate.format(date) : article.as_of_date);
+  const time = newsEl("time", Number.isFinite(date.getTime()) ? (short ? newsDay : newsDate).format(date) : article.as_of_date);
   time.dateTime = article.as_of_date;
-  meta.append(time, ` \u00b7 ${article.season_year} season`);
-  const wk = article.content_week;
-  if (wk != null && wk !== "") meta.append(" \u00b7 " + (STAGES[wk] ? STAGES[wk][0] : `Week ${wk}`));  // 18 = Bowl Week 2
+  const wk = article.content_week, hasWeek = wk != null && wk !== "", sep = " \u00b7 ";
+  if (short) {
+    when.append(`S${seasonNo(article.season_year)}${sep}`);
+    if (hasWeek) when.append((STAGES[wk] ? STAGES[wk][1] : `W${wk}`) + sep);
+    when.append(time);
+  } else {
+    when.append(time, `${sep}${article.season_year} season`);
+    if (hasWeek) when.append(sep + (STAGES[wk] ? STAGES[wk][0] : `Week ${wk}`));  // 18 = Bowl Week 2
+  }
+  meta.append(when);
   return meta;
 }
 function newsBody(markdown) {
@@ -1738,7 +1769,7 @@ function renderNews(root, articles, { articleId, href = newsHref } = {}) {
     for (const article of ordered) {
       const item = newsEl("li"), title = newsEl("h2");
       title.append(newsLink(sayAny(article.headline), href(article.article_id)));
-      item.append(newsMeta(article), title);
+      item.append(newsMeta(article, true), title);
       list.append(item);
     }
     view.append(ordered.length ? list : newsEl("p", "No articles yet."));
